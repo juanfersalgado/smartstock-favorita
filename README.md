@@ -25,7 +25,7 @@ Para reproducir esta versión se requieren **dos archivos originales**:
 | `train.csv` | Ventas diarias por tienda y familia; contiene `date`, `store_nbr`, `family`, `sales`, `onpromotion` e `id`. |
 | `holidays_events.csv` | Festivos y eventos; se utilizan los **festivos nacionales efectivamente celebrados** para construir variables de calendario. |
 
-Descarga ambos desde Kaggle (es posible que debas iniciar sesión y aceptar las condiciones del conjunto) y colócalos **sin modificaciones** en `datalake/raw/`. Estos archivos no se distribuyen en el repositorio; verifica que `.gitignore` los excluya antes de realizar el commit.
+Descarga ambos desde Kaggle (es posible que debas iniciar sesión y aceptar las condiciones del conjunto) y colócalos **sin modificaciones** en `datalake/raw/`.
 
 El CSV de festivos incluye eventos nacionales, regionales y locales. Este trabajo considera los **nacionales** de tipo `Holiday`, `Transfer`, `Additional` y `Bridge`, excluyendo las fechas originales marcadas como trasladadas (`transferred=True`) y los registros `Work Day` y `Event`.
 

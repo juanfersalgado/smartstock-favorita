@@ -1,0 +1,8 @@
+{
+  "modelo_elegido": "Random Forest",
+  "criterio": "MAE validación",
+  "semilla": 42,
+  "tienda": 1,
+  "familia": "GROCERY I",
+  "horizonte": "1 día"
+}
