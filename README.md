@@ -1,36 +1,102 @@
 # SmartStock · Pronóstico diario de ventas (Corporación Favorita)
 
-**Trabajo final · Ruta de Fundamentación · Diplomado en Machine Learning (UdeA)**
+**Trabajo final · Ruta de Fundamentación · Diplomado en Machine Learning · Universidad de Antioquia**
+
+## Resumen del proyecto
+
+SmartStock es un proyecto académico de **pronóstico de ventas registradas a un día de anticipación**. Utiliza información histórica de Corporación Favorita (Ecuador) para comparar una línea base estacional con modelos de regresión Ridge y Random Forest. Su propósito es evaluar si las características históricas, el calendario, las promociones y los festivos nacionales ayudan a anticipar las ventas del día siguiente.
+
+El estudio se limita a la **tienda 1** y la familia de productos **GROCERY I**; no predice la demanda no satisfecha, los niveles de inventario ni las necesidades exactas de abastecimiento. El diseño corresponde a una evaluación de pronósticos *one-step-ahead*: para cada fecha se dispone de las ventas reales observadas hasta el día anterior, no de una predicción recursiva de múltiples días.
 
 ## Pregunta e hipótesis
-**Pregunta:** ¿Es posible anticipar las ventas del día siguiente para una familia de productos de una tienda, usando ventas previas y calendario?
 
-**Hipótesis:** Ridge o Random Forest puede reducir el error absoluto medio (MAE) frente a la línea base de repetir las ventas observadas siete días antes.
+**Pregunta:** ¿Es posible mejorar el pronóstico de ventas diarias de una familia de productos utilizando el historial de ventas, variables de calendario, promociones y festivos nacionales?
 
-Se estudian **ventas registradas**, no demanda no satisfecha ni niveles de inventario. Es un ejercicio de **pronóstico a un día** con actualización diaria del historial real (backtesting one-step-ahead), **no** un pronóstico recursivo de 15 días ni una optimización de inventario.
+**Hipótesis:** La regresión Ridge o Random Forest puede reducir el error absoluto medio (**MAE**) respecto a una línea base estacional que utiliza las ventas registradas siete días antes.
 
-## Fuente de datos (descarga manual)
-- **Kaggle:** [Store Sales — Time Series Forecasting](https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data), Corporación Favorita (Ecuador).
-- Descarga los archivos del concurso en Kaggle (puede requerir aceptar sus reglas e iniciar sesión).
-- **Solo necesitas `train.csv`** para esta versión simplificada.
-- Guarda `train.csv` sin cambios en `datalake/raw/train.csv`.
-- No subas archivos originales mayores de 50 MB a GitHub; el `.gitignore` excluye `datalake/raw/`.
-- El conjunto original contiene ventas por día, tienda y familia de productos: `date`, `store_nbr`, `family`, `sales`, `onpromotion` (y `id`).
+## Fuentes de datos
 
-## Alcance elegido para ejecutar con pocos recursos
-Se filtra por bloques de 100.000 filas, **sin cargar los 3 millones de registros a RAM al mismo tiempo**.
+Conjunto de datos: **[Store Sales — Time Series Forecasting (Kaggle)](https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data)**, Corporación Favorita, Ecuador.
 
-- Tienda: `1`.
-- Familia: `GROCERY I`.
-- Fechas: `2016-01-01` a `2017-08-15`.
-- Variables: día de semana/mes, ventas reales 1, 7 y 14 días atrás, promedio de los 7 días anteriores y promociones del día (suponiendo que sean conocidas).
-- Fechas ausentes **no** se rellenan automáticamente con ventas iguales a cero; si falta historial para un rezago, se excluye esa observación.
-- **Entrenamiento:** hasta `2017-05-31`. **Validación:** junio 2017. **Prueba:** julio a agosto de 2017.
-- La elección del modelo depende **solo de validación**, y el conjunto de prueba queda reservado para la evaluación final.
+Para reproducir esta versión se requieren **dos archivos originales**:
 
-La combinación de tienda y familia, y el período, se pueden ajustar en `src/datos.py`. Al hacerlo, revisa que los períodos de evaluación mantengan suficientes fechas.
+| Archivo | Uso |
+|---|---|
+| `train.csv` | Ventas diarias por tienda y familia; contiene `date`, `store_nbr`, `family`, `sales`, `onpromotion` e `id`. |
+| `holidays_events.csv` | Festivos y eventos; se utilizan los **festivos nacionales efectivamente celebrados** para construir variables de calendario. |
 
-## Estructura
+Descarga ambos desde Kaggle (es posible que debas iniciar sesión y aceptar las condiciones del conjunto) y colócalos **sin modificaciones** en `datalake/raw/`. Estos archivos no se distribuyen en el repositorio; verifica que `.gitignore` los excluya antes de realizar el commit.
+
+El CSV de festivos incluye eventos nacionales, regionales y locales. Este trabajo considera los **nacionales** de tipo `Holiday`, `Transfer`, `Additional` y `Bridge`, excluyendo las fechas originales marcadas como trasladadas (`transferred=True`) y los registros `Work Day` y `Event`.
+
+## Alcance y tratamiento de los datos
+
+- **Tienda:** `1`.
+- **Familia:** `GROCERY I`.
+- **Período:** del `2015-01-01` al `2017-08-15`.
+- **Lectura eficiente:** `train.csv` se procesa en bloques de 100.000 filas para no cargar todo el conjunto original en memoria simultáneamente.
+- **Observaciones exploradas:** 956 fechas con registro de ventas; se detectan dos fechas del calendario sin registro (`2015-12-25` y `2016-12-25`).
+- **Fechas faltantes:** se mantienen como ausencias, **no** se convierten automáticamente en ventas iguales a cero.
+- **Ventas cero:** se conservan cuando están registradas como `sales = 0`.
+- **Observaciones modelables:** 926, tras descartar las fechas sin observación o con información histórica insuficiente para los rezagos.
+
+La variable objetivo es `sales`: **ventas registradas** de la familia para la tienda seleccionada. Estos valores pueden ser fraccionarios, por lo que no deben interpretarse siempre como un número entero de transacciones.
+
+### Variables predictoras
+
+Se utilizan 12 características:
+
+1. `onpromotion`: artículos en promoción en la fecha objetivo, **suponiendo que el plan promocional se conoce al pronosticar**.
+2. `dia_semana`, `mes`, `dia_anio`, `fin_semana`: variables de calendario.
+3. `ventas_lag_1`, `ventas_lag_7`, `ventas_lag_14`: ventas observadas 1, 7 y 14 días antes.
+4. `media_7_previa`: promedio de los siete días anteriores.
+5. `festivo_nacional`, `dia_previo_festivo`, `dia_posterior_festivo`: indicadores construidos con el calendario nacional de Ecuador.
+
+Los rezagos y promedios móviles **no utilizan las ventas del día que se pretende predecir**. Se calculan por día calendario, conservando los huecos de información.
+
+### División cronológica
+
+| Conjunto | Fechas | Observaciones modelables |
+|---|---|---:|
+| Entrenamiento | 2015-01-15 a 2017-05-31 | 850 |
+| Validación | 2017-06-01 a 2017-06-30 | 30 |
+| Prueba | 2017-07-01 a 2017-08-15 | 46 |
+
+La selección del algoritmo se realiza mediante el MAE de **validación**. Los modelos se reajustan con entrenamiento y validación antes de producir predicciones para prueba. Los predictores históricos durante validación y prueba utilizan ventas **reales de días anteriores**, incluso cuando esos días pertenecen al mismo período de evaluación: es un protocolo de actualización diaria, no una simulación de pronóstico a 46 días sin nuevos datos.
+
+## Modelos y resultados
+
+Se comparan tres métodos:
+
+- **Semana anterior (línea base):** utiliza `ventas_lag_7` como pronóstico.
+- **Ridge:** regresión lineal regularizada.
+- **Random Forest:** ensamble de árboles de regresión.
+
+**Resultados de validación (junio de 2017):**
+
+| Modelo | MAE ↓ | RMSE ↓ |
+|---|---:|---:|
+| Random Forest | **334,468** | **514,240** |
+| Ridge | 455,143 | 564,228 |
+| Semana anterior | 550,633 | 798,580 |
+
+Random Forest fue seleccionado por su menor MAE de validación.
+
+**Resultados de prueba (julio–agosto de 2017):**
+
+| Modelo | MAE ↓ | RMSE ↓ | WAPE ↓ | R² ↑ |
+|---|---:|---:|---:|---:|
+| **Random Forest** | **190,452** | **261,350** | **7,842 %** | **0,849** |
+| Semana anterior | 260,500 | 374,865 | 10,726 % | 0,689 |
+| Ridge | 285,038 | 342,834 | 11,736 % | 0,740 |
+
+Durante este período de prueba, Random Forest redujo el MAE un **26,9 %** frente a la línea base. El WAPE de 7,842 % describe el error absoluto acumulado como proporción de las ventas observadas; **no equivale a una exactitud de clasificación**.
+
+El notebook 4 también ilustra un pronóstico para el **16 de agosto de 2017** con el escenario `onpromotion = 0`. Es un ejemplo retrospectivo, **no una estimación de las ventas actuales**.
+
+> **Limitaciones:** los resultados corresponden a una única tienda y familia; no prueban causalidad de los festivos o promociones ni garantizan desempeño en otros negocios. Durante el desarrollo se consultaron resultados del período de prueba antes de cerrar todos los cambios en las variables, de modo que la evaluación final debe interpretarse con esa limitación. Para validar futuras mejoras conviene reservar un período nuevo, nunca utilizado en la selección de características o hiperparámetros.
+
+## Estructura del repositorio
 
 ```text
 smartstock-favorita/
@@ -38,17 +104,17 @@ smartstock-favorita/
 ├── requirements.txt
 ├── .gitignore
 ├── datalake/
-│   ├── raw/                 # train.csv (descargar aparte; ignorado por Git)
-│   └── processed/           # generado por el notebook 02
+│   ├── raw/                    # train.csv y holidays_events.csv (no se publican)
+│   └── processed/              # ventas_modelables.csv generado por 02
 ├── src/
-│   ├── datos.py
-│   └── modelo.py
+│   ├── datos.py                # carga, festivos e ingeniería de variables
+│   └── modelo.py               # modelos y métricas
 ├── notebooks/
 │   ├── 01_eda.ipynb
 │   ├── 02_preparacion.ipynb
 │   ├── 03_entrenamiento.ipynb
 │   └── 04_evaluacion.ipynb
-├── models/                  # modelos .joblib tras ejecutar 03
+├── models/                     # modelos .joblib generados por 03
 ├── reports/
 │   ├── GUIA_ARTICULO.md
 │   ├── figuras/
@@ -56,34 +122,36 @@ smartstock-favorita/
 └── tests/
 ```
 
-## Entorno de Python (Codespaces o Linux)
+## Entorno de Python (GitHub Codespaces / Linux)
+
 Desde la raíz del repositorio:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m ipykernel install --user --name smartstock-favorita --display-name 'Python (SmartStock Favorita)'
+python -m pip install ipykernel
+python -m ipykernel install --user --name smartstock-favorita --display-name "Python (SmartStock Favorita)"
 ```
 
-Selecciona **Python (SmartStock Favorita)** en los notebooks de VS Code/Codespaces.
-Si el comando `python3 -m venv` no estuviera disponible, usa un Codespace con Python instalado o el `uv` recomendado en el diplomado. No debes subir `.venv`.
+Selecciona **Python (SmartStock Favorita)** como kernel de Jupyter. El entorno `.venv/` pertenece a cada máquina y **no debe subirse** al repositorio.
 
-## Ejecución
+## Ejecución y reproducción
 
-1. Descarga `train.csv` de Kaggle y colócalo en `datalake/raw/`.
-2. Ejecuta **en orden y de arriba abajo**: `01_eda.ipynb` → `02_preparacion.ipynb` → `03_entrenamiento.ipynb` → `04_evaluacion.ipynb`.
-3. Revisa tablas y figuras en `reports/`. **Los números de resultados no están precalculados**: se generan al ejecutar los notebooks con el CSV real.
-4. El modelo final seleccionado en validación se guarda en `models/modelo_final.joblib` y se ilustra un pronóstico para el día posterior al último del historial.
-5. Verifica código base con `python -m pytest -q`.
+1. Descarga `train.csv` y `holidays_events.csv` y colócalos en `datalake/raw/`.
+2. Activa el entorno y selecciona el kernel de Jupyter.
+3. Ejecuta los notebooks **en orden** y de arriba abajo: `01_eda.ipynb` → `02_preparacion.ipynb` → `03_entrenamiento.ipynb` → `04_evaluacion.ipynb`.
+4. El notebook 2 genera `datalake/processed/ventas_modelables.csv`.
+5. El notebook 3 guarda los modelos y el seleccionado en `models/modelo_final.joblib`.
+6. El notebook 4 genera las métricas de prueba, las gráficas y un ejemplo de pronóstico a un día.
+7. Si existen las pruebas incluidas en la plantilla, ejecútalas desde la raíz con `python -m pytest -q`.
 
-## Reproducibilidad y límites
-- Semilla 42 para el modelo de bosque aleatorio; dependencias explícitas.
-- Comparación de **línea base estacional + Ridge + Random Forest** (MAE y RMSE) con corte temporal.
-- Los predictores de rezago en validación/prueba usan ventas reales **de días anteriores**, incluso si esos días caen dentro del período de evaluación. Esto corresponde a una predicción **un día por delante**, no a un pronóstico de varios días sin observaciones nuevas.
-- No inferimos causalidad ni garantía de generalización a otro negocio.
-- `sales` puede tener valores fraccionarios; se interpretan como ventas registradas y no necesariamente transacciones enteras.
-- El trabajo se inspira en la futura aplicación al emprendimiento familiar, pero **no utiliza ni representa sus registros privados**.
+Los valores de las tablas anteriores son los **resultados obtenidos en la ejecución documentada de los notebooks con el subconjunto real de Kaggle**. Para reproducirlos se necesitan los dos archivos descargados y las mismas versiones del código y las dependencias. Las salidas se calculan al ejecutar el flujo; no se insertan manualmente en los modelos.
 
-## Referencia
-Kaggle. *Store Sales — Time Series Forecasting*. Dataset de Corporación Favorita, Ecuador. https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data
+## Referencia de datos
+
+Kaggle. *Store Sales — Time Series Forecasting*. Corporación Favorita, Ecuador. https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data
+
+---
+
+**Nota:** SmartStock es un ejercicio académico. La aplicación futura a un emprendimiento real requeriría datos propios, validación adicional y consideraciones operativas; no utiliza ni representa los registros privados del emprendimiento familiar.
