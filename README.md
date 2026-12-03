@@ -153,5 +153,3 @@ Los valores de las tablas anteriores son los **resultados obtenidos en la ejecuc
 Kaggle. *Store Sales — Time Series Forecasting*. Corporación Favorita, Ecuador. https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data
 
 ---
-
-**Nota:** SmartStock es un ejercicio académico. La aplicación futura a un emprendimiento real requeriría datos propios, validación adicional y consideraciones operativas; no utiliza ni representa los registros privados del emprendimiento familiar.
